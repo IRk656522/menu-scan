@@ -157,6 +157,7 @@ function applyK(k){k=Math.min(2,Math.max(.8,Math.round(k*10)/10));document.docum
 let K=applyK(LS.get('c_k',1));
 $('#zm').onclick=()=>K=applyK(K-.1);$('#zp').onclick=()=>K=applyK(K+.1);
 
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 build();render();
 if(LS.get('c_view','pick')==='done'&&count())showDone();
 </script>

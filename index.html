@@ -246,7 +246,10 @@ td.r,th.r{text-align:right}
 
   <section id="tab-settings" class="hidden">
     <div class="card">
-      <h2>辨識模式（紙本拍照）</h2>
+      <h2>辨識方式（紙本拍照）</h2>
+      <div class="seg" id="sRec" style="width:100%;margin-bottom:6px"><button data-rec="auto" class="grow">🌐 AI＋紅筆偵測</button><button data-rec="offline" class="grow">📴 離線（不用 AI）</button></div>
+      <p class="muted">離線：不用網路、不用 API Key、免費，1～2 秒出結果；但數量是用筆畫估的、桌號讀不出來，需要多確認。選 AI 時，沒網路也會自動改用離線。</p>
+      <h2 style="margin-top:14px">AI 模式</h2>
       <div class="seg" id="sAcc" style="width:100%;margin-bottom:6px"><button data-acc="1" class="grow">🎯 準確（推薦）</button><button data-acc="0" class="grow">⚡ 快速</button></div>
       <p class="muted">準確：AI 會仔細檢查每一欄，大約 10～20 秒。快速：3～8 秒，但比較容易漏掉品項。</p>
     </div>
@@ -269,7 +272,7 @@ td.r,th.r{text-align:right}
       <p class="muted">品項、數量、金額會跟著變大變小。結帳畫面也可以直接按 A− / A＋ 調整。用平板時畫面會自動左右分欄。</p>
     </div>
     <div class="card">
-      <h2>Gemini 辨識設定 <span class="muted" style="font-weight:400">v36</span></h2>
+      <h2>Gemini 辨識設定 <span class="muted" style="font-weight:400">v37</span></h2>
       <label>API Key（只存在這支手機）</label>
       <input id="sKey" type="password" placeholder="AIza…" autocomplete="off">
       <p class="muted">到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 免費申請。免費額度的資料可能被 Google 用來改善產品。</p>
@@ -390,7 +393,8 @@ $('#btnManual').onclick=()=>openReview({dine:'內用',table:'',items:[],photo:nu
 
 function updateKeyHint(){
   const k=LS.get('apiKey','');
-  $('#keyHint').innerHTML = k ? '' : '⚠️ 還沒設定 Gemini API Key，請到「設定」貼上，才能自動辨識。';
+  const off=LS.get('recMode','auto')==='offline';
+  $('#keyHint').innerHTML = off ? '📴 離線辨識模式（不用 AI）' : k ? '' : '還沒設定 Gemini API Key，目前用📴離線辨識（數量要多確認）。到「設定」貼上 Key 可以用 AI 讀數量。';
 }
 
 async function loadImage(file){
@@ -419,7 +423,16 @@ async function onFile(input){
   img._rectified=rectified||isExactTpl(img);const tPrep=(Date.now()-tStart)/1000;
   const big=resize(img,1600,0.85);
   const thumb=resize(img,700,0.6);
-  if(!key){ openReview({dine:'內用',table:'',items:[],photo:big,thumb,warn:['還沒設定 API Key，請手動加品項，或到「設定」貼上 Key。']}); return }
+  const recMode=LS.get('recMode','auto'); // auto | offline
+  const goOffline=recMode==='offline'||!key||!navigator.onLine;
+  if(goOffline){
+    let r=null;try{r=recognizeOffline(img)}catch(e){console.error(e)}
+    if(!r)r={dine:'內用',table:'',items:[],warn:[!key&&recMode!=='offline'?'還沒設定 API Key，而且這張照片對不到菜單，請手動加品項。':'離線辨識對不到菜單位置（請正拍整張、背景不要太亮），請手動加品項。']};
+    else if(!key&&recMode!=='offline')r.warn.push('沒有設定 API Key，所以用離線辨識。');
+    else if(!navigator.onLine&&recMode!=='offline')r.warn.push('目前沒有網路，所以用離線辨識。');
+    r.timing=`耗時：離線辨識 ${((Date.now()-tStart)/1000).toFixed(1)} 秒`;
+    openReview({...r,photo:big,thumb});return;
+  }
   show($('#scanStart'),false); show($('#scanBusy'),true);
   const t0=Date.now(); const timer=setInterval(()=>$('#busyTime').textContent=((Date.now()-t0)/1000).toFixed(1)+' 秒',100);
   try{
@@ -540,7 +553,7 @@ function inkScan(img){
     const pd=a[i+1]&&(TPL[a[i+1]][1]+fx[a[i+1]])-cy<100?((TPL[a[i+1]][1]+fx[a[i+1]])-cy)/2:45;band[id]=[pu,pd]})}
   // 每個品項的判斷範圍：價格右邊到方框右側（寫在品名上的不算）；方框內權重較高
   const ids=ids0,tight=ids.map(id=>{const[cx,cy0]=TPL[id],cy=cy0+fx[id];return[(cx-39)*k,(cy-26)*k,(cx+39)*k,(cy+26)*k]}),boxes=ids.map(id=>{const[cx,cy0]=TPL[id],cy=cy0+fx[id];const x0=cy<700?cx-42:cx-95;return[x0*k,(cy-band[id][0])*k,Math.min(1284,cx+65)*k,(cy+band[id][1])*k]});
-  const out={},shape={},cancel={};for(const id of ids)out[id]=0;
+  const out={},shape={},cancel={},strokes={},bigs={};for(const id of ids){out[id]=0;strokes[id]=0;bigs[id]=0}
   // 一筆一筆（連通區塊）算：落在哪個方框的比例最高，≥30% 才算那一格
   const lab=new Uint8Array(N),st=new Int32Array(N);
   for(let p0=0;p0<N;p0++){if(!red[p0]||lab[p0])continue;let sp=0,n=0;st[sp++]=p0;lab[p0]=1;const pts=[];
@@ -556,13 +569,15 @@ function inkScan(img){
       const set=new Set(pts);let hr=0,vr=0;
       for(const p of pts){if(!set.has(p-1)){let L=0,q=p;while(set.has(q)){L++;q++}hr=Math.max(hr,L)}if(!set.has(p-CW)){let L=0,q=p;while(set.has(q)){L++;q+=CW}vr=Math.max(vr,L)}}
       if(hr>=18&&vr>=15)shape[ids[bj]]=true;
+      strokes[ids[bj]]++;
+      {let ya=1e9,yb=-1;for(const p of pts){const y=(p/CW)|0;if(y<ya)ya=y;if(y>yb)yb=y}if((yb-ya)/k>55)bigs[ids[bj]]++}
       // 叉叉（兩條斜線交叉、沒有長橫線直線）→ 取消
       let x0=1e9,x1=-1,y0=1e9,y1=-1;for(const p of pts){const x=p%CW,y=(p/CW)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
       const bw=x1-x0,bh=y1-y0;
       if(bw>=14&&bh>=14&&hr<14&&vr<14){let a1=0,a2=0;for(const p of pts){const u=(p%CW-x0)/bw,v=(((p/CW)|0)-y0)/bh;if(Math.abs(u-v)<0.2)a1++;if(Math.abs(u+v-1)<0.2)a2++}
         if(a1/n>0.3&&a2/n>0.3&&(a1+a2)/n>0.8)cancel[ids[bj]]=true}}
   }
-  return {out,fix:fx,shape,band,cancel};
+  return {out,fix:fx,shape,band,cancel,strokes,bigs};
 }
 function inkCheck(img,r){
   if(!img._rectified)return;
@@ -682,6 +697,21 @@ async function callGemini(body,key,ms=45000,onTry){
   if(last&&last.quota) throw new Error('免費額度用完或太頻繁，稍等一下再試');
   if(last&&last.busy) throw new Error('Google 目前所有模型都很忙或沒回應（'+last.message+'），過一下再試，或先手動點單');
   throw last||new Error('沒有可用的模型');
+}
+
+/* ========= 離線辨識：不用 AI，只靠紅筆偵測 ========= */
+function recognizeOffline(img){
+  if(!img._rectified)return null;
+  const res=inkScan(img);if(!res)return null;
+  const TH=60,ids=Object.keys(res.out).filter(id=>res.out[id]>=TH&&ITEM[id]);
+  ids.sort((a,b)=>TPL[a][0]-TPL[b][0]||TPL[a][1]-TPL[b][1]);
+  const items=ids.map(id=>{let qty=1,unsure=false,note='';
+    const st=res.strokes[id]||1;
+    if(res.shape[id]){qty=2;unsure=true;note='看起來是丅＝2'}
+    else if(st>1){qty=Math.min(5,st);unsure=true;note=`有 ${st} 筆，請確認數量`}
+    if(res.bigs[id]){unsure=true;note=note||'字比較大，可能是數字，請確認'}
+    return{id,qty,large:false,unsure,note,box:null}});
+  return{dine:'內用',table:'',items,writtenTotal:0,warn:['離線辨識：只判斷點了哪些，數量是用筆畫估的，黃色的請確認；桌號請自己填。'],anchors:null,fromAI:true,rowFix:res.fix,dropped:[],offline:true};
 }
 
 /* ========= 逐格辨識：有筆跡的格子裁切放大，AI 只讀數量 ========= */
@@ -1236,7 +1266,9 @@ $('#btnMatSave').onclick=()=>{MATS=MATS.filter(m=>m.name.trim());LS.set('materia
 $('#btnMatReset').onclick=()=>{if(!confirm('還原成預設的材料對照？'))return;MATS=JSON.parse(JSON.stringify(typeof DEFAULT_MATERIALS!=='undefined'?DEFAULT_MATERIALS:[]));LS.set('materials',MATS);renderMats();toast('已還原')};
 
 /* ========= 點單方式 ========= */
-function applyAcc(){const a=LS.get('accurate',true);document.querySelectorAll('#sAcc button').forEach(b=>b.classList.toggle('on',(b.dataset.acc==='1')===a))}
+function applyRec(){const m=LS.get('recMode','auto');document.querySelectorAll('#sRec button').forEach(b=>b.classList.toggle('on',b.dataset.rec===m))}
+document.querySelectorAll('#sRec button').forEach(b=>b.onclick=()=>{LS.set('recMode',b.dataset.rec);applyRec();updateKeyHint()});
+function applyAcc(){applyRec();const a=LS.get('accurate',true);document.querySelectorAll('#sAcc button').forEach(b=>b.classList.toggle('on',(b.dataset.acc==='1')===a))}
 document.querySelectorAll('#sAcc button').forEach(b=>b.onclick=()=>{LS.set('accurate',b.dataset.acc==='1');applyAcc()});
 function applyMode(){applyAcc();
   const m=LS.get('mode','both');
@@ -1317,10 +1349,11 @@ function checkHash(){
 }
 window.addEventListener('hashchange',checkHash);
 
-$('#shopName').textContent=SHOP_NAME+' · v36';document.title='點單掃描・'+SHOP_NAME;
+$('#shopName').textContent=SHOP_NAME+' · v37';document.title='點單掃描・'+SHOP_NAME;
 applyMode();
 if(LS.get('mode',null)===null&&!/[#&]o=1\./.test(location.hash)){show($('nav'),false);gotoTab('mode')}
 checkHash();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 updateKeyHint();updateTodaySum();
 </script>
 </body>
