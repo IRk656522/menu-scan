@@ -127,6 +127,9 @@ td.r,th.r{text-align:right}
 .picker .grid button{position:relative}
 .picker .grid button.has{background:#fff1df;border-color:var(--brand2);font-weight:700}
 .picker .grid button .badge{position:absolute;top:-8px;right:-6px;background:var(--brand);color:#fff;font-size:12px;font-weight:800;border-radius:10px;padding:1px 7px;font-style:normal}
+#rvPhoto{cursor:pointer;touch-action:manipulation}
+#editSheet .q{border:none;border-radius:14px;background:#efe6dc;font-weight:700;color:var(--ink)}
+#edLarge.on{background:var(--brand2);color:#fff;border-color:var(--brand2)}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#333;color:#fff;padding:10px 16px;border-radius:20px;z-index:30;font-size:15px}
 </style>
 </head>
@@ -189,7 +192,7 @@ td.r,th.r{text-align:right}
         <button class="ok grow big" id="btnSave" style="padding:16px">確認結帳</button>
       </div>
      </div>
-      <div class="card rvSide" id="photoCard"><h2>點單照片</h2><canvas id="rvPhoto" class="photo"></canvas><p class="muted">綠框＝認到的品項、橘框＝不確定、藍框＝你改過數量、灰色叉叉＝你取消的。沒被框到的筆跡就是漏掉的，請按「＋ 加品項」補上。</p></div>
+      <div class="card rvSide" id="photoCard"><h2>點單照片</h2><canvas id="rvPhoto" class="photo"></canvas><p class="muted">綠框＝認到的品項、橘框＝不確定、藍框＝你改過數量、灰色叉叉＝你取消的。沒被框到的筆跡就是漏掉的。<b>點照片上的品項，就能直接修改。</b></p></div>
     </div>
   </section>
 
@@ -272,7 +275,7 @@ td.r,th.r{text-align:right}
       <p class="muted">品項、數量、金額會跟著變大變小。結帳畫面也可以直接按 A− / A＋ 調整。用平板時畫面會自動左右分欄。</p>
     </div>
     <div class="card">
-      <h2>Gemini 辨識設定 <span class="muted" style="font-weight:400">v37</span></h2>
+      <h2>Gemini 辨識設定 <span class="muted" style="font-weight:400">v38</span></h2>
       <label>API Key（只存在這支手機）</label>
       <input id="sKey" type="password" placeholder="AIza…" autocomplete="off">
       <p class="muted">到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 免費申請。免費額度的資料可能被 Google 用來改善產品。</p>
@@ -319,6 +322,17 @@ td.r,th.r{text-align:right}
 </nav>
 <div id="printArea"></div>
 
+<div class="sheet hidden" id="editSheet"><div class="box">
+  <div class="row" style="justify-content:space-between"><h2 style="margin:0" id="edName"></h2><button class="small" id="edClose">完成</button></div>
+  <p class="muted" id="edPrice" style="margin:4px 0 12px"></p>
+  <div class="row" style="justify-content:center;gap:18px;margin:8px 0 14px">
+    <button class="q" id="edDec" style="width:64px;height:64px;font-size:32px">−</button>
+    <span id="edQty" style="font-size:44px;font-weight:900;min-width:60px;text-align:center">0</span>
+    <button class="q" id="edInc" style="width:64px;height:64px;font-size:32px">＋</button>
+  </div>
+  <button class="ghost" id="edLarge" style="width:100%;margin-bottom:8px">大（+15）</button>
+  <div class="row"><button class="ghost grow" id="edZero">這項不點</button><button class="ghost grow" id="edOther">點錯了，換別的品項</button></div>
+</div></div>
 <div class="sheet hidden" id="pickSheet"><div class="box picker">
   <div class="row" style="justify-content:space-between"><h2 style="margin:0">加品項</h2><button class="small" id="btnPickClose">完成</button></div>
   <div id="pickBody"></div>
@@ -838,7 +852,7 @@ function drawBoxes(g,W,H,ai,items){
 function tplBox(id,W,H,anchors,rowFix){
   if(typeof TPL==='undefined'||!TPL[id])return null;
   const cx=TPL[id][0],cy=TPL[id][1]+((rowFix&&rowFix[id])||0);
-  const x0=cx<500?40:cx<1000?455:885, pts=[[x0,cy-34],[cx+45,cy+34]];
+  const x0=cy<700?cx-40:cx<500?40:cx<1000?455:885, pts=[[x0,cy-34],[cx+45,cy+34]];
   let f=null;
   // 照片比例跟菜單範本一樣（截圖、正拍）→ 直接等比例換算，最準
   if(Math.abs(W/H-1284/1806)<0.012) f=p=>[p[0]/1284*W,p[1]/1806*H];
@@ -1004,6 +1018,46 @@ async function annotate(c,o){
   out.getContext('2d').drawImage(cv,0,0,out.width,out.height);
   return out.toDataURL('image/jpeg',0.75);
 }
+
+
+/* ========= 點照片修改品項 ========= */
+function photoHit(px,py,W,H){
+  let best=null,bd=1e9;
+  const cand=new Set([...(typeof TPL!=='undefined'?Object.keys(TPL):[]),...(cur.ai||[]).map(a=>a.id)]);
+  for(const id of cand){if(!ITEM[id])continue;
+    let b=tplBox(id,W,H,cur.anchors,cur.rowFix);
+    if(!b){const a=(cur.ai||[]).find(x=>x.id===id);b=a&&a.box}
+    if(!b)continue;
+    const x0=b[1]/1000*W,y0=b[0]/1000*H,x1=b[3]/1000*W,y1=b[2]/1000*H;
+    const dx=px<x0?x0-px:px>x1?px-x1:0,dy=py<y0?y0-py:py>y1?py-y1:0,d=Math.hypot(dx,dy*1.5);
+    if(d<bd){bd=d;best=id}}
+  return bd<=W*0.03?best:null;
+}
+let edId=null,edSwap=false;
+function edQty(){return cur.items.filter(l=>l.id===edId).reduce((a,l)=>a+l.qty,0)}
+function edRender(){const m=ITEM[edId];$('#edName').textContent=m.name;$('#edPrice').textContent=`單價 ${m.price} 元`+(m.large?`（加大 +${LARGE_ADD}）`:'');
+  $('#edQty').textContent=edQty();const l=cur.items.find(x=>x.id===edId);
+  show($('#edLarge'),m.large);$('#edLarge').textContent=`大（+${LARGE_ADD}）`;$('#edLarge').classList.toggle('on',!!(l&&l.large))}
+function edSet(q){q=Math.max(0,Math.min(99,q));const ls=cur.items.filter(l=>l.id===edId);
+  if(!ls.length&&q>0){cur.items.push({id:edId,qty:q,large:false,unsure:false,note:''})}
+  else{const keep=ls[0];if(keep){keep.qty=q;keep.unsure=false;keep.note=''}for(const l of ls.slice(1))cur.items.splice(cur.items.indexOf(l),1);
+    if(q===0&&keep)cur.items.splice(cur.items.indexOf(keep),1)}
+  renderReview();edRender()}
+function openEdit(id){edId=id;edRender();show($('#editSheet'),true)}
+$('#rvPhoto').onclick=e=>{if(!cur||!cur._img)return;const cv=$('#rvPhoto'),r=cv.getBoundingClientRect();
+  const px=(e.clientX-r.left)*cv.width/r.width,py=(e.clientY-r.top)*cv.height/r.height;
+  const id=photoHit(px,py,cv.width,cv.height);
+  if(!id){toast('這裡沒有品項，可以按「＋ 加品項」');return}
+  if(edSwap){ // 換品項：把原本的數量移到新品項
+    const q=edQty();edSwap=false;if(q>0){edSet(0);edId=id;edSet(edQty()+q);toast(`已改成 ${ITEM[id].name}`)}openEdit(id);return}
+  openEdit(id)};
+$('#edInc').onclick=()=>edSet(edQty()+1);
+$('#edDec').onclick=()=>edSet(edQty()-1);
+$('#edZero').onclick=()=>{edSet(0);show($('#editSheet'),false)};
+$('#edLarge').onclick=()=>{const l=cur.items.find(x=>x.id===edId);if(!l){edSet(1)}const k=cur.items.find(x=>x.id===edId);k.large=!k.large;k.unsure=false;renderReview();edRender()};
+$('#edOther').onclick=()=>{edSwap=true;show($('#editSheet'),false);toast('請點照片上正確的品項，或按「＋ 加品項」')};
+$('#edClose').onclick=()=>show($('#editSheet'),false);
+$('#editSheet').onclick=e=>{if(e.target.id==='editSheet')show($('#editSheet'),false)};
 
 /* ========= 加品項 ========= */
 function pickMarks(){document.querySelectorAll('#pickBody button[data-id]').forEach(b=>{const n=cur.items.filter(l=>l.id===b.dataset.id).reduce((a,l)=>a+l.qty,0);
@@ -1349,7 +1403,7 @@ function checkHash(){
 }
 window.addEventListener('hashchange',checkHash);
 
-$('#shopName').textContent=SHOP_NAME+' · v37';document.title='點單掃描・'+SHOP_NAME;
+$('#shopName').textContent=SHOP_NAME+' · v38';document.title='點單掃描・'+SHOP_NAME;
 applyMode();
 if(LS.get('mode',null)===null&&!/[#&]o=1\./.test(location.hash)){show($('nav'),false);gotoTab('mode')}
 checkHash();
