@@ -275,7 +275,7 @@ td.r,th.r{text-align:right}
       <p class="muted">品項、數量、金額會跟著變大變小。結帳畫面也可以直接按 A− / A＋ 調整。用平板時畫面會自動左右分欄。</p>
     </div>
     <div class="card">
-      <h2>Gemini 辨識設定 <span class="muted" style="font-weight:400">v38</span></h2>
+      <h2>Gemini 辨識設定 <span class="muted" style="font-weight:400">v39</span></h2>
       <label>API Key（只存在這支手機）</label>
       <input id="sKey" type="password" placeholder="AIza…" autocomplete="off">
       <p class="muted">到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 免費申請。免費額度的資料可能被 Google 用來改善產品。</p>
@@ -474,15 +474,17 @@ function rectify(img){
   const s=480/Math.max(W,H),w=Math.round(W*s),h=Math.round(H*s),N=w*h;
   const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0,w,h);
   const d=g.getImageData(0,0,w,h).data;
-  // 每個像素是不是「米色標題橫條」的顏色
-  const tan=new Uint8Array(N),lum=new Float32Array(N);
+  // 每個像素是不是「米色標題橫條」：要比這張照片的紙本身明顯更米色（偏黃燈光下整張紙都會帶米色）
+  const tan=new Uint8Array(N),lum=new Float32Array(N),hue=new Float32Array(N),satA=new Float32Array(N),bright=[];
   for(let p=0,i=0;p<N;p++,i+=4){const r=d[i]/255,gg=d[i+1]/255,b=d[i+2]/255,mx=Math.max(r,gg,b),mn=Math.min(r,gg,b);lum[p]=0.3*d[i]+0.59*d[i+1]+0.11*d[i+2];
-    if(mx<0.45||mx===mn)continue;const sat=(mx-mn)/mx;let hh=mx===r?((gg-b)/(mx-mn))/6:mx===gg?(2+(b-r)/(mx-mn))/6:(4+(r-gg)/(mx-mn))/6;if(hh<0)hh+=1;
-    if(hh>0.02&&hh<0.16&&sat>0.08&&sat<0.6)tan[p]=1}
+    if(mx<0.45||mx===mn){hue[p]=-1;continue}const sat=(mx-mn)/mx;let hh=mx===r?((gg-b)/(mx-mn))/6:mx===gg?(2+(b-r)/(mx-mn))/6:(4+(r-gg)/(mx-mn))/6;if(hh<0)hh+=1;hue[p]=hh;satA[p]=sat;if(mx>0.6&&p%3===0)bright.push(sat)}
+  bright.sort((a,b)=>a-b);const paperSat=bright.length?bright[Math.floor(bright.length*0.5)]:0.05,satMin=Math.max(0.08,paperSat+0.07);
+  for(let p=0;p<N;p++){const hh=hue[p];if(hh>0.02&&hh<0.16&&satA[p]>satMin&&satA[p]<0.65)tan[p]=1}
   // 取樣點：每條橫條 10×3 個點；另外取橫條之間的紙面當反例
   const samp=[];for(const [x0,y0,x1,y1] of TPL_BARS)for(let i=0;i<10;i++)for(let j=0;j<3;j++)samp.push([x0+(x1-x0)*(i+.5)/10,y0+(y1-y0)*(j+.5)/3,1]);
   for(const [x,y] of [[640,620],[640,1095],[1067,1625],[200,1420],[640,1380],[1100,560]])for(let k=0;k<6;k++)samp.push([x-30+k*12,y,-1]);
   const T=[[0,0],[1284,0],[1284,1806],[0,1806]];
+  if(typeof TPL_TAN_POS!=='undefined'){samp.length=0;for(const [x,y] of TPL_TAN_POS)samp.push([x,y,3]);for(const [x,y] of TPL_TAN_NEG)samp.push([x,y,-1])}
   const score=q=>{const f=makeMap(T,q);if(!f)return -1e9;let sc=0;for(const [x,y,wt] of samp){const P=f([x,y]),X=P[0]|0,Y=P[1]|0;if(X<0||Y<0||X>=w||Y>=h){sc-=0.5;continue}if(tan[Y*w+X])sc+=wt}return sc};
   // --- 候選四邊形：用 Hough 找直線 ---
   const mag=new Float32Array(N);let mags=[];
@@ -502,15 +504,27 @@ function rectify(img){
     if(!(q[0][1]<q[3][1]&&q[1][1]<q[2][1]&&q[0][0]<q[1][0]&&q[3][0]<q[2][0]))continue;
     const ar=Math.abs((q[0][0]*q[1][1]-q[1][0]*q[0][1])+(q[1][0]*q[2][1]-q[2][0]*q[1][1])+(q[2][0]*q[3][1]-q[3][0]*q[2][1])+(q[3][0]*q[0][1]-q[0][0]*q[3][1]))/2;
     if(ar<N*0.12)continue;cands.push(q)}}
-  cands.push([[w*.05,h*.05],[w*.95,h*.05],[w*.95,h*.95],[w*.05,h*.95]],[[0,0],[w,0],[w,h],[0,h]]);
-  let best=null,bs=-1e9;for(const q of cands){const v=score(q);if(v>bs){bs=v;best=q}}
-  if(!best)return null;
-  // --- 微調四個角 ---
-  best=best.map(p=>p.slice());
-  for(const step of [8,4,2,1]){let imp=true,guard=0;while(imp&&guard++<30){imp=false;
-    for(let ci=0;ci<4;ci++)for(const [dx,dy] of [[step,0],[-step,0],[0,step],[0,-step]]){best[ci][0]+=dx;best[ci][1]+=dy;const v=score(best);if(v>bs){bs=v;imp=true}else{best[ci][0]-=dx;best[ci][1]-=dy}}}}
-  const nb=TPL_BARS.length*30;
-  if(bs<nb*0.3)return null; // 標題橫條大多對不上 → 放棄
+  const fixedC=[[[w*.03,h*.03],[w*.97,h*.03],[w*.97,h*.97],[w*.03,h*.97]],[[w*.1,h*.08],[w*.9,h*.08],[w*.9,h*.92],[w*.1,h*.92]],[[0,0],[w,0],[w,h],[0,h]]];
+  cands.push(...fixedC);
+  // 另一組候選：紙張比背景淡、顏色少 → 找最大的淡色區塊的四角
+  try{const pm=new Uint8Array(N);for(let p=0,i=0;p<N;p++,i+=4){const r=d[i],gg=d[i+1],b=d[i+2],mx=Math.max(r,gg,b),mn=Math.min(r,gg,b);pm[p]=(mx>120&&(mx-mn)/mx<0.2)?1:0}
+    const lab=new Int32Array(N),st=new Int32Array(N);let L=0,bl=0,bn=0;
+    for(let p0=0;p0<N;p0++){if(!pm[p0]||lab[p0])continue;L++;let sp=0,n=0;st[sp++]=p0;lab[p0]=L;while(sp){const p=st[--sp];n++;const x=p%w;
+      if(x>0&&pm[p-1]&&!lab[p-1]){lab[p-1]=L;st[sp++]=p-1}if(x<w-1&&pm[p+1]&&!lab[p+1]){lab[p+1]=L;st[sp++]=p+1}if(p>=w&&pm[p-w]&&!lab[p-w]){lab[p-w]=L;st[sp++]=p-w}if(p+w<N&&pm[p+w]&&!lab[p+w]){lab[p+w]=L;st[sp++]=p+w}}
+      if(n>bn){bn=n;bl=L}}
+    if(bn>N*0.15){let tl=[0,0,1e9],br=[0,0,-1e9],tr=[0,0,-1e9],bq=[0,0,1e9];for(let p=0;p<N;p++){if(lab[p]!==bl)continue;const x=p%w,y=(p/w)|0,a=x+y,b2=x-y;
+      if(a<tl[2])tl=[x,y,a];if(a>br[2])br=[x,y,a];if(b2>tr[2])tr=[x,y,b2];if(b2<bq[2])bq=[x,y,b2]}
+      const mq=[[tl[0],tl[1]],[tr[0],tr[1]],[br[0],br[1]],[bq[0],bq[1]]];cands.push(mq);fixedC.push(mq)}}catch(e){}
+  // 分數前 3 名＋固定候選（整張、內縮、紙張輪廓）都各自微調，選最好的
+  const scored=cands.map(q=>[score(q),q]).sort((a,b)=>b[0]-a[0]).slice(0,3).concat(fixedC.map(q=>[score(q),q]));
+  if(!scored.length)return null;
+  let best=null,bs=-1e9;
+  for(const [v0,q0] of scored){let q=q0.map(p=>p.slice()),v=v0;
+    for(const step of [16,8,4,2,1]){let imp=true,guard=0;while(imp&&guard++<40){imp=false;
+      for(let ci=0;ci<4;ci++)for(const [dx,dy] of [[step,0],[-step,0],[0,step],[0,-step]]){q[ci][0]+=dx;q[ci][1]+=dy;const t=score(q);if(t>v){v=t;imp=true}else{q[ci][0]-=dx;q[ci][1]-=dy}}}}
+    if(v>bs){bs=v;best=q}}
+  const nb=typeof TPL_TAN_POS!=='undefined'?TPL_TAN_POS.length*3:TPL_BARS.length*30;
+  if(bs<nb*0.3)return null; // 米色位置大多對不上 → 放棄
   const q=best.map(p=>[p[0]/s,p[1]/s]);
   const f=makeMap(T,q);if(!f)return null;
   const S=Math.min(1,2000/Math.max(W,H)),sw=Math.round(W*S),sh=Math.round(H*S);
@@ -546,7 +560,7 @@ function inkScan(img){
   const cv=document.createElement('canvas');cv.width=CW;cv.height=CH;
   const g=cv.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0,CW,CH);
   const d=g.getImageData(0,0,CW,CH).data,N=CW*CH,red=new Uint8Array(N);
-  for(let p=0,i=0;p<N;p++,i+=4){const r=d[i],gg=d[i+1],b=d[i+2];if(r>140&&gg<r*0.5&&b<r*0.55)red[p]=1}
+  for(let p=0,i=0;p<N;p++,i+=4){const r=d[i],gg=d[i+1],b=d[i+2];if(r>80&&r-Math.max(gg,b)>50&&gg<r*0.5&&b<r*0.55)red[p]=1}
   // 菜單上印的紅色圖案（例如辣椒）不算
   if(typeof TPL_IGNORE!=='undefined')for(const [x0,y0,x1,y1] of TPL_IGNORE)for(let y=Math.floor(y0*k);y<y1*k;y++)for(let x=Math.floor(x0*k);x<x1*k;x++)red[y*CW+x]=0;
   // 逐列微調：用該列印刷的品名、價格（深色字）找出實際的列中心
@@ -1403,7 +1417,7 @@ function checkHash(){
 }
 window.addEventListener('hashchange',checkHash);
 
-$('#shopName').textContent=SHOP_NAME+' · v38';document.title='點單掃描・'+SHOP_NAME;
+$('#shopName').textContent=SHOP_NAME+' · v39';document.title='點單掃描・'+SHOP_NAME;
 applyMode();
 if(LS.get('mode',null)===null&&!/[#&]o=1\./.test(location.hash)){show($('nav'),false);gotoTab('mode')}
 checkHash();
