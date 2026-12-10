@@ -256,6 +256,11 @@ td.r,th.r{text-align:right}
 
   <section id="tab-settings" class="hidden">
     <div class="card">
+      <h2>📷 拍照</h2>
+      <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px;margin:0"><input type="checkbox" id="sConfirmCorners" style="width:22px;height:22px"> 拍照後先確認紙張四個角</label>
+      <p class="muted" style="margin:6px 0 0">開啟：每次可以拖動藍框四角再辨識，最準。關閉：直接用自動找到的位置，比較快。</p>
+    </div>
+    <div class="card">
       <h2>辨識方式（紙本拍照）</h2>
       <div class="seg" id="sRec" style="width:100%;margin-bottom:6px"><button data-rec="auto" class="grow">🌐 AI＋紅筆偵測</button><button data-rec="offline" class="grow">📴 離線（不用 AI）</button></div>
       <p class="muted">離線：不用網路、不用 API Key、免費，1～2 秒出結果；但數量是用筆畫估的、桌號讀不出來，需要多確認。選 AI 時，沒網路也會自動改用離線。</p>
@@ -282,7 +287,7 @@ td.r,th.r{text-align:right}
       <p class="muted">品項、數量、金額會跟著變大變小。結帳畫面也可以直接按 A− / A＋ 調整。用平板時畫面會自動左右分欄。</p>
     </div>
     <div class="card">
-      <h2>Gemini 辨識設定 <span class="muted" style="font-weight:400">v40</span></h2>
+      <h2>Gemini 辨識設定 <span class="muted" style="font-weight:400">v41</span></h2>
       <label>API Key（只存在這支手機）</label>
       <input id="sKey" type="password" placeholder="AIza…" autocomplete="off">
       <p class="muted">到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 免費申請。免費額度的資料可能被 Google 用來改善產品。</p>
@@ -294,7 +299,6 @@ td.r,th.r{text-align:right}
       </div>
       <button class="ghost" id="btnAutoPick" style="width:100%;margin-top:8px">🔍 自動找一個能用的模型</button>
       <p id="testResult" style="font-size:14px;margin:8px 0 0"></p>
-      <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="sConfirmCorners" style="width:auto"> 拍照後先確認紙張四個角（建議開啟）</label>
       <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="sKeepPhoto" style="width:auto"> 保存點單照片（店家修改會用藍筆補畫上去）</label>
     </div>
     <div class="card">
@@ -1481,7 +1485,7 @@ function checkHash(){
 }
 window.addEventListener('hashchange',checkHash);
 
-$('#shopName').textContent=SHOP_NAME+' · v40';document.title='點單掃描・'+SHOP_NAME;
+$('#shopName').textContent=SHOP_NAME+' · v41';document.title='點單掃描・'+SHOP_NAME;
 applyMode();
 if(LS.get('mode',null)===null&&!/[#&]o=1\./.test(location.hash)){show($('nav'),false);gotoTab('mode')}
 checkHash();
