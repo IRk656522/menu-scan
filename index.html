@@ -149,6 +149,11 @@ td.r,th.r{text-align:right}
         <button class="ghost grow" id="btnManual">手動點單</button>
       </div>
       <p class="muted m-photo" id="keyHint"></p>
+      <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+        <div class="muted" style="margin-bottom:6px">點單方式（點一下切換）</div>
+        <div class="seg" id="startMode" style="width:100%"><button data-mode="photo" class="grow">📷 紙本</button><button data-mode="qr" class="grow">📱 手機點</button><button data-mode="both" class="grow">兩種</button></div>
+        <a class="m-qr" id="lnkOrder" target="_blank" rel="noopener" style="display:block;margin-top:8px;font-size:14px">🧾 打開客人點餐頁（給客人掃的那一頁）</a>
+      </div>
     </div>
 
     <div id="qrScan" class="card hidden" style="text-align:center">
@@ -287,7 +292,7 @@ td.r,th.r{text-align:right}
       <p class="muted">品項、數量、金額會跟著變大變小。結帳畫面也可以直接按 A− / A＋ 調整。用平板時畫面會自動左右分欄。</p>
     </div>
     <div class="card">
-      <h2>Gemini 辨識設定 <span class="muted" style="font-weight:400">v41</span></h2>
+      <h2>Gemini 辨識設定 <span class="muted" style="font-weight:400">v42</span></h2>
       <label>API Key（只存在這支手機）</label>
       <input id="sKey" type="password" placeholder="AIza…" autocomplete="off">
       <p class="muted">到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 免費申請。免費額度的資料可能被 Google 用來改善產品。</p>
@@ -1410,7 +1415,8 @@ function applyMode(){applyAcc();
   const m=LS.get('mode','both');
   document.querySelectorAll('.m-qr').forEach(e=>e.classList.toggle('hidden',m==='photo'));
   document.querySelectorAll('.m-photo').forEach(e=>e.classList.toggle('hidden',m==='qr'));
-  document.querySelectorAll('#sMode button,.modeOpt').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
+  document.querySelectorAll('#sMode button,#startMode button,.modeOpt').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
+  try{$('#lnkOrder').href=orderUrl()}catch(e){}
 }
 function gotoTab(t){
   for(const x of ['scan','report','settings','mode','mats']) show($('#tab-'+x),x===t);
@@ -1419,7 +1425,7 @@ function gotoTab(t){
   if(t==='report')renderReport();
 }
 document.querySelectorAll('.modeOpt').forEach(b=>b.onclick=()=>{LS.set('mode',b.dataset.mode);applyMode();show($('nav'),true);gotoTab(b.dataset.mode==='qr'?'settings':'scan');if(b.dataset.mode==='qr')toast('先把點餐 QR code 印出來貼在桌上')});
-document.querySelectorAll('#sMode button').forEach(b=>b.onclick=()=>{LS.set('mode',b.dataset.mode);applyMode()});
+document.querySelectorAll('#sMode button,#startMode button').forEach(b=>b.onclick=()=>{LS.set('mode',b.dataset.mode);applyMode();toast('已切換：'+b.textContent)});
 
 /* ========= 客人點餐網址 / 列印 QR ========= */
 function orderUrl(t){const q=new URLSearchParams();if(SHOP)q.set('shop',SHOP);if(t)q.set('t',t);const qs=q.toString();return location.origin+location.pathname.replace(/[^/]*$/,'')+'order.html'+(qs?'?'+qs:'')}
@@ -1485,7 +1491,7 @@ function checkHash(){
 }
 window.addEventListener('hashchange',checkHash);
 
-$('#shopName').textContent=SHOP_NAME+' · v41';document.title='點單掃描・'+SHOP_NAME;
+$('#shopName').textContent=SHOP_NAME+' · v42';document.title='點單掃描・'+SHOP_NAME;
 applyMode();
 if(LS.get('mode',null)===null&&!/[#&]o=1\./.test(location.hash)){show($('nav'),false);gotoTab('mode')}
 checkHash();
